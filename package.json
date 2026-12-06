@@ -1,0 +1,16 @@
+{
+  "name": "biljettkollen",
+  "version": "1.0.0",
+  "description": "Biljettförsäljning till en föreställning. Övningsprojekt för lektion 8: CI/CD-pipeline med säkerhetssteg.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "express": "5.3.0",
+    "lodash": "^4.17.11"
+  }
+}
