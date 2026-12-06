@@ -11,6 +11,9 @@ app.use(express.json({ limit: '10kb' }));
 const BILJETTPRIS = 350;
 const bokningar = [];
 
+// Används för att kontrollera att tjänsten lever.
+app.get('/health', (req, res) => res.json({ status: 'ok' }));
+
 // Räknar ut vad ett antal biljetter kostar.
 app.get('/api/pris', (req, res) => {
   const antal = Number(req.query.antal);
