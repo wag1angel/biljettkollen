@@ -1,0 +1,31 @@
+# Pipeline för Biljettkollen, version 1: bygg och testa.
+name: Pipeline
+
+# Pipelinen startar vid varje ändring på grenen main, och kan även startas för hand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Pipelinen får bara läsa koden, inte ändra något i repot.
+permissions:
+  contents: read
+
+jobs:
+  bygg-och-testa:
+    name: Bygg och testa
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      - name: Installera Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Installera beroenden
+        run: npm ci
+
+      - name: Kör enhetstester
+        run: npm test
