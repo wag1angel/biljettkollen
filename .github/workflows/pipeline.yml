@@ -1,4 +1,4 @@
-# Pipeline för Biljettkollen, version 1: bygg och testa.
+# Pipeline för Biljettkollen, version 2: bygg, test, tre säkerhetskontroller och leverans.
 name: Pipeline
 
 # Pipelinen startar vid varje ändring på grenen main, och kan även startas för hand.
@@ -12,6 +12,7 @@ permissions:
   contents: read
 
 jobs:
+  # 1. BUILD OCH TEST
   bygg-och-testa:
     name: Bygg och testa
     runs-on: ubuntu-latest
@@ -29,3 +30,84 @@ jobs:
 
       - name: Kör enhetstester
         run: npm test
+
+  # 2. SAST: letar efter osäker kod i källkoden.
+  sast:
+    name: SAST (Semgrep)
+    needs: bygg-och-testa
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      # POLICY: --error ger felkod så fort Semgrep hittar något, och då stoppas bygget.
+      - name: Analysera källkoden
+        run: >
+          docker run --rm -v "$PWD:/src" semgrep/semgrep:1.188.0
+          semgrep scan --config p/javascript --error --metrics=off
+
+  # 3. SCA: jämför beroendena med databaser över kända sårbarheter.
+  sca:
+    name: SCA (npm audit)
+    needs: bygg-och-testa
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      - name: Installera Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      # POLICY: --audit-level=critical ger felkod om ett beroende har en kritisk sårbarhet.
+      - name: Kontrollera beroenden
+        run: npm audit --audit-level=critical
+
+  # 4. CONTAINER SCANNING: bygger Docker-imagen och skannar den innan den får användas.
+  container:
+    name: Container scanning (Trivy)
+    needs: bygg-och-testa
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta koden
+        uses: actions/checkout@v7
+
+      - name: Bygg Docker-imagen
+        run: docker build -t biljettkollen:test .
+
+      - name: Spara imagen som en fil
+        run: docker save -o image.tar biljettkollen:test
+
+      # POLICY: --severity CRITICAL --exit-code 1 ger felkod om imagen har en kritisk sårbarhet.
+      - name: Skanna imagen
+        run: >
+          docker run --rm -v "$PWD:/work" aquasec/trivy:0.77.0 image
+          --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1
+          --timeout 15m --table-mode detailed --input /work/image.tar
+
+      - name: Spara den godkända imagen
+        uses: actions/upload-artifact@v7
+        with:
+          name: image
+          path: image.tar
+          retention-days: 1
+
+  # 5. LEVERANS: körs bara om alla tre säkerhetskontrollerna är gröna.
+  leverans:
+    name: Leverans till testmiljö
+    needs: [sast, sca, container]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hämta den godkända imagen
+        uses: actions/download-artifact@v8
+        with:
+          name: image
+
+      - name: Starta tjänsten
+        run: |
+          docker load -i image.tar
+          docker run -d --name biljettkollen -p 3000:3000 biljettkollen:test
+
+      - name: Kontrollera att tjänsten svarar
+        run: curl --fail --retry 10 --retry-delay 2 --retry-all-errors http://localhost:3000/health
